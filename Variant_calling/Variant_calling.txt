@@ -1,0 +1,135 @@
+
+# Germline Variant Calling Pipeline (SNPs & Indels)
+# Following GATK4 Best Practices
+# Input: Paired-end WGS reads (FASTQ)
+# Output: Filtered & annotated SNP/Indel VCFs
+
+# -------------------------------------------------
+# 0. Define paths
+# -------------------------------------------------
+REF="~/Desktop/demo/supporting_files/hg38/hg38.fa"
+KNOWN_SITES="~/Desktop/demo/supporting_files/hg38/Homo_sapiens_assembly38.dbsnp138.vcf"
+READS_DIR="~/Desktop/demo/VC/reads"
+ALIGN_DIR="~/Desktop/demo/VC/aligned_reads"
+RESULTS_DIR="~/Desktop/demo/VC/results"
+DATA_DIR="~/Desktop/demo/VC/data"
+
+# -------------------------------------------------
+# 1. Download example data (1000 Genomes)
+# -------------------------------------------------
+wget ftp://ftp-trace.ncbi.nih.gov/1000genomes/ftp/phase3/data/HG00096/sequence_read/SRR062634_1.filt.fastq.gz -P $READS_DIR
+wget ftp://ftp-trace.ncbi.nih.gov/1000genomes/ftp/phase3/data/HG00096/sequence_read/SRR062634_2.filt.fastq.gz -P $READS_DIR
+
+# -------------------------------------------------
+# 2. Reference prep (only once per reference)
+# -------------------------------------------------
+samtools faidx $REF
+gatk CreateSequenceDictionary -R $REF -O ${REF%.fa}.dict
+
+# -------------------------------------------------
+# 3. QC reads
+# -------------------------------------------------
+fastqc $READS_DIR/SRR062634_1.filt.fastq.gz -o $READS_DIR
+fastqc $READS_DIR/SRR062634_2.filt.fastq.gz -o $READS_DIR
+
+# -------------------------------------------------
+# 4. Align reads with BWA-MEM
+# -------------------------------------------------
+bwa index $REF
+bwa mem -t 4 -R "@RG\tID:SRR062634\tPL:ILLUMINA\tSM:SRR062634" \
+  $REF \
+  $READS_DIR/SRR062634_1.filt.fastq.gz \
+  $READS_DIR/SRR062634_2.filt.fastq.gz \
+  > $ALIGN_DIR/SRR062634.sam
+
+# Convert SAM → BAM, sort, mark duplicates
+gatk MarkDuplicatesSpark \
+  -I $ALIGN_DIR/SRR062634.sam \
+  -O $ALIGN_DIR/SRR062634.dedup.bam
+samtools index $ALIGN_DIR/SRR062634.dedup.bam
+
+# -------------------------------------------------
+# 5. Base Quality Score Recalibration (BQSR)
+# -------------------------------------------------
+gatk BaseRecalibrator \
+  -I $ALIGN_DIR/SRR062634.dedup.bam \
+  -R $REF \
+  --known-sites $KNOWN_SITES \
+  -O $DATA_DIR/recal_data.table
+
+gatk ApplyBQSR \
+  -I $ALIGN_DIR/SRR062634.dedup.bam \
+  -R $REF \
+  --bqsr-recal-file $DATA_DIR/recal_data.table \
+  -O $ALIGN_DIR/SRR062634.bqsr.bam
+samtools index $ALIGN_DIR/SRR062634.bqsr.bam
+
+# -------------------------------------------------
+# 6. Call variants (HaplotypeCaller)
+# -------------------------------------------------
+gatk HaplotypeCaller \
+  -R $REF \
+  -I $ALIGN_DIR/SRR062634.bqsr.bam \
+  -O $RESULTS_DIR/raw_variants.vcf
+
+# Split SNPs and INDELs
+gatk SelectVariants -R $REF -V $RESULTS_DIR/raw_variants.vcf --select-type-to-include SNP   -O $RESULTS_DIR/raw_snps.vcf
+gatk SelectVariants -R $REF -V $RESULTS_DIR/raw_variants.vcf --select-type-to-include INDEL -O $RESULTS_DIR/raw_indels.vcf
+
+# -------------------------------------------------
+# 7. Filter variants
+# -------------------------------------------------
+# SNP filters
+gatk VariantFiltration \
+  -R $REF -V $RESULTS_DIR/raw_snps.vcf -O $RESULTS_DIR/filtered_snps.vcf \
+  --filter-name "QD_filter"        --filter-expression "QD < 2.0" \
+  --filter-name "FS_filter"        --filter-expression "FS > 60.0" \
+  --filter-name "MQ_filter"        --filter-expression "MQ < 40.0" \
+  --filter-name "SOR_filter"       --filter-expression "SOR > 4.0" \
+  --filter-name "MQRankSum_filter" --filter-expression "MQRankSum < -12.5" \
+  --filter-name "ReadPosRankSum_filter" --filter-expression "ReadPosRankSum < -8.0"
+
+# INDEL filters
+gatk VariantFiltration \
+  -R $REF -V $RESULTS_DIR/raw_indels.vcf -O $RESULTS_DIR/filtered_indels.vcf \
+  --filter-name "QD_filter"  --filter-expression "QD < 2.0" \
+  --filter-name "FS_filter"  --filter-expression "FS > 200.0" \
+  --filter-name "SOR_filter" --filter-expression "SOR > 10.0"
+
+# Keep only passing variants
+gatk SelectVariants --exclude-filtered -V $RESULTS_DIR/filtered_snps.vcf   -O $RESULTS_DIR/snps.pass.vcf
+gatk SelectVariants --exclude-filtered -V $RESULTS_DIR/filtered_indels.vcf -O $RESULTS_DIR/indels.pass.vcf
+
+# -------------------------------------------------
+# 8. Annotate variants with Funcotator
+# -------------------------------------------------
+FUNC_DATA="/Users/kr/Desktop/demo/tools/functotator_prepackaged_sources/funcotator/hg38/funcotator_dataSources.v1.7.20200521g"
+
+gatk Funcotator \
+  --variant $RESULTS_DIR/snps.pass.vcf \
+  --reference $REF \
+  --ref-version hg38 \
+  --data-sources-path $FUNC_DATA \
+  --output $RESULTS_DIR/snps.annotated.vcf \
+  --output-file-format VCF
+
+gatk Funcotator \
+  --variant $RESULTS_DIR/indels.pass.vcf \
+  --reference $REF \
+  --ref-version hg38 \
+  --data-sources-path $FUNC_DATA \
+  --output $RESULTS_DIR/indels.annotated.vcf \
+  --output-file-format VCF
+
+# -------------------------------------------------
+# 9. Export summary table
+# -------------------------------------------------
+gatk VariantsToTable \
+  -V $RESULTS_DIR/snps.annotated.vcf \
+  -F AC -F AN -F DP -F AF -F FUNCOTATION \
+  -O $RESULTS_DIR/snps_summary.table
+
+gatk VariantsToTable \
+  -V $RESULTS_DIR/indels.annotated.vcf \
+  -F AC -F AN -F DP -F AF -F FUNCOTATION \
+  -O $RESULTS_DIR/indels_summary.table

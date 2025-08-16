@@ -1,0 +1,125 @@
+# Load libraries
+library(ggplot2)
+library(reshape2)
+
+# Create data frame
+variants <- data.frame(
+  Variant = c("p.R429R", "p.E422E", "p.Q58Q"),
+  AF_Sample = c(0.5, 0.5, 1.0),
+  gnomAD_AF = c(0.39, 0.38, 0.42)
+)
+
+# Convert to long format
+df_long <- melt(variants, id.vars = "Variant", variable.name = "Source", value.name = "AF")
+
+# Save to PDF
+pdf("SCN9A_AF_plot.pdf", width = 8, height = 6)
+
+# Plot
+ggplot(df_long, aes(x = Variant, y = AF, fill = Source)) +
+  geom_bar(stat = "identity", position = position_dodge(width = 0.7), width = 0.6) +
+  geom_text(aes(label = round(AF, 2)), 
+            position = position_dodge(width = 0.7), 
+            vjust = -0.5, size = 4) +
+  scale_fill_manual(values = c("AF_Sample" = "#2E86AB", "gnomAD_AF" = "#F39C12"),
+                    labels = c("Sample AF", "gnomAD AF")) +
+  labs(
+    title = "Allele Frequencies of SCN9A Variants",
+    x = "Protein Variant",
+    y = "Allele Frequency",
+    fill = "Frequency Source"
+  ) +
+  ylim(0, 1.2) +
+  theme_minimal(base_size = 14) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5, size = 16),
+    axis.text.x = element_text(angle = 0, hjust = 0.5),
+    legend.position = "top"
+  )
+
+# Close the PDF device
+dev.off()
+
+
+
+
+
+# Load required libraries
+library(ggplot2)
+library(reshape2)
+
+# Create data
+variants <- data.frame(
+  Variant = c("p.R429R", "p.E422E", "p.Q58Q"),
+  Sample_AF = c(0.5, 0.5, 1.0),
+  gnomAD_AF = c(0.39, 0.38, 0.42)
+)
+
+# Melt to long format
+df_long <- melt(variants, id.vars = "Variant", variable.name = "Source", value.name = "AF")
+
+# Save to PDF
+pdf("SCN9A_Stacked_AF_3bars.pdf", width = 7, height = 5)
+
+# Plot
+ggplot(df_long, aes(x = Variant, y = AF, fill = Source)) +
+  geom_bar(stat = "identity", width = 0.6) +
+  geom_text(aes(label = round(AF, 2)), position = position_stack(vjust = 0.5), size = 4, color = "white") +
+  scale_fill_manual(values = c("Sample_AF" = "#2E86AB", "gnomAD_AF" = "#F39C12"),
+                    labels = c("Sample AF", "gnomAD AF")) +
+  labs(
+    title = "AF Comparison for SCN9A Variants (Single Bar per Variant)",
+    x = "Variant (Protein Change)",
+    y = "Allele Frequency (Stacked)",
+    fill = "AF Source"
+  ) +
+  theme_minimal(base_size = 14) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5, size = 16),
+    legend.position = "top"
+  )
+
+# Close the PDF device
+dev.off()
+
+
+
+
+
+# Load required libraries
+library(ggplot2)
+library(reshape2)
+
+# Create data frame
+variants <- data.frame(
+  Variant = c("p.R429R", "p.E422E", "p.Q58Q"),
+  Sample_AF = c(0.5, 0.5, 1.0),
+  gnomAD_AF = c(0.39, 0.38, 0.42)
+)
+
+# Reshape to long format
+df_long <- melt(variants, id.vars = "Variant", variable.name = "Source", value.name = "AF")
+
+# Save plot to PDF
+pdf("SCN9A_AF_DotPlot.pdf", width = 7, height = 5)
+
+# Dot (lollipop) plot
+ggplot(df_long, aes(x = Variant, y = AF, color = Source)) +
+  geom_point(size = 4) +
+  geom_segment(aes(x = Variant, xend = Variant, y = 0, yend = AF), linetype = "dashed", size = 0.3, alpha = 0.7) +
+  scale_color_manual(values = c("Sample_AF" = "#1f77b4", "gnomAD_AF" = "#ff7f0e"),
+                     labels = c("Sample AF", "gnomAD AF")) +
+  labs(
+    title = "Allele Frequency of SCN9A Variants",
+    x = "Protein Variant",
+    y = "Allele Frequency",
+    color = "Source"
+  ) +
+  theme_minimal(base_size = 14) +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", size = 16),
+    legend.position = "top"
+  )
+
+# Close PDF device
+dev.off()
